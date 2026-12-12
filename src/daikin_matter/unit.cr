@@ -35,7 +35,7 @@ module DaikinMatter
     @last_failure : String?
 
     def initialize(@config : UnitConfig, @endpoint_number : UInt16, @thermostat : AirConditioner,
-                   @fan : Fan, @info : Info, @protocol : Mutex, @client : DaikinAC::Client = config.client)
+                   @fan : Fan, @info : Info, @device : Matter::Device, @client : DaikinAC::Client = config.client)
       @thermostat.attach(self)
       @fan.attach(self)
       @info.reachable = false
@@ -87,7 +87,7 @@ module DaikinMatter
     def refresh : Nil
       control = @client.control_info
       sensors = @client.sensor_info
-      @protocol.synchronize do
+      @device.with_protocol_lock do
         # a queued change would be undone by reporting the settings it replaces
         report(control) if @pending.get.zero?
         @thermostat.report_temperature(sensors.inside_temperature)
@@ -97,7 +97,7 @@ module DaikinMatter
       @failed_polls += 1
       message = failure_message(error)
       if @failed_polls >= UNREACHABLE_AFTER && @info.reachable?
-        @protocol.synchronize { @info.reachable = false }
+        @device.with_protocol_lock { @info.reachable = false }
         Log.warn { "Daikin unit #{description} is unreachable after #{@failed_polls} failed polls. #{message}" }
       else
         Log.debug { "Daikin unit #{description} status poll failed. #{message}" }
@@ -116,13 +116,13 @@ module DaikinMatter
       @client.request("/aircon/set_control_info", params)
       Log.info { "Daikin unit #{description} set #{params.join(", ") { |key, value| "#{key}=#{value}" }}" }
 
-      @protocol.synchronize do
+      @device.with_protocol_lock do
         @pending.sub(1)
         report(DaikinAC::ControlInfo.new(DaikinAC::Response.new(current.raw.values.merge(params))))
       end
     rescue error : Failure
       message = failure_message(error)
-      @protocol.synchronize do
+      @device.with_protocol_lock do
         @pending.sub(1)
         change.rollback.call
         @info.reachable = false

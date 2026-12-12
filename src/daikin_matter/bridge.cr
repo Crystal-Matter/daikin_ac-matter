@@ -130,13 +130,7 @@ module DaikinMatter
     private def bind_unit(endpoint : Matter::Endpoint, info : Info, entry : UnitConfig) : Nil
       info.node_label = entry.label
       @units << Unit.new(entry, endpoint.number, endpoint.get_cluster!(AirConditioner),
-        endpoint.get_cluster!(Fan), info, protocol_lock)
-    end
-
-    # Matter's lock over inbound messages and subscription reports, held while
-    # publishing a unit's state so reports never interleave with a request
-    private def protocol_lock : Mutex
-      message_handler.registry.protocol_mutex
+        endpoint.get_cluster!(Fan), info, self)
     end
 
     private def load_identity(storage : Matter::Storage::Backend) : Identity

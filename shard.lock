@@ -34,7 +34,7 @@ shards:
 
   matter:
     git: https://github.com/crystal-matter/matter.git
-    version: 0.2.0+git.commit.b30f146241ad0dbb6f4f377443634ef1ce7be785
+    version: 0.2.0+git.commit.0b88e37cad9c6022f8cad55d68a58b7ee3e6b9e5
 
   openssl_ext:
     git: https://github.com/spider-gazelle/openssl_ext.git
