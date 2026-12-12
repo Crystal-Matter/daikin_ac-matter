@@ -1,0 +1,15 @@
+# Describes the bridge to matter-manager, https://github.com/Crystal-Matter/matter-manager
+name: daikin_ac-matter
+title: Daikin air conditioners
+description: Daikin air conditioners with BRP069 or BRP072C Wi-Fi adapters, controlled over their local HTTP API
+image: stakach/daikin_ac-matter:latest
+compose: docker-compose.yml
+service: daikin_ac-matter
+config:
+  file: config.yaml
+  example: config.example.yaml
+  schema: config.schema.json
+storage: matter-data
+matter:
+  port_env: MATTER_PORT
+  default_port: 5541
