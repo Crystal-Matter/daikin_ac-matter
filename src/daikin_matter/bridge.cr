@@ -4,6 +4,10 @@ module DaikinMatter
     VENDOR_NAME         = "Daikin"
     PRODUCT_NAME        = "Daikin Air Conditioner"
 
+    # Bump when a release changes the air conditioner template's device types,
+    # clusters, features or fixed attributes, so controllers read the bridge again
+    STRUCTURE_REVISION = 1
+
     private alias Info = Matter::Cluster::BridgedDeviceBasicInformation
     private record Identity, discriminator : UInt16, pin : UInt32, unique_id : String
 
@@ -24,6 +28,7 @@ module DaikinMatter
     getter units = [] of Unit
 
     @identity : Identity
+    @bridge_storage : Matter::Storage::Backend
     @poll_interval : Time::Span
     @stop_polling = Channel(Nil).new
     @poll_workers = [] of Channel(Nil)
@@ -33,6 +38,7 @@ module DaikinMatter
                    *, port : Int32 = DEFAULT_PORT, ip_addresses : Array(Socket::IPAddress)? = nil,
                    poll_interval : Time::Span? = nil)
       storage.open
+      @bridge_storage = storage
       @identity = load_identity(storage)
       @poll_interval = poll_interval || config.poll_interval.seconds
       super(storage, ip_addresses: ip_addresses, port: port)
@@ -53,6 +59,14 @@ module DaikinMatter
 
     def product_id : UInt16
       0xE003_u16
+    end
+
+    def software_version : UInt32
+      SOFTWARE_VERSION
+    end
+
+    def software_version_string : String
+      VERSION
     end
 
     def discriminator : UInt16
@@ -90,7 +104,24 @@ module DaikinMatter
       STDOUT.flush
     end
 
+    # Bumps ConfigurationVersion when the endpoints or their structure differ from
+    # the last run. They're rebuilt from the configuration before the bridge
+    # starts, when the library doesn't count changes itself. Returns true when it
+    # bumped, a new bridge has nothing for controllers to read again.
+    def record_structure : Bool
+      fingerprint = "#{STRUCTURE_REVISION}:#{endpoint_ids.sort.join(',')}"
+      stored = @bridge_storage.read("daikin_matter", "structure").try { |record| record["fingerprint"]?.as?(String) }
+      return false if stored == fingerprint
+
+      basic_info.increase_configuration_version if stored
+      @bridge_storage.write("daikin_matter", "structure", Matter::Storage::Document{"fingerprint" => fingerprint})
+      !stored.nil?
+    end
+
     protected def on_started : Nil
+      if record_structure
+        Log.info { "Bridge structure changed, ConfigurationVersion is now #{basic_info.configuration_version}" }
+      end
       @units.each do |unit|
         done = Channel(Nil).new
         @poll_workers << done

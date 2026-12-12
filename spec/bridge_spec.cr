@@ -259,3 +259,45 @@ describe DaikinMatter::Bridge do
     second.try &.close
   end
 end
+
+describe "DaikinMatter versions" do
+  it "reports the shard version as SoftwareVersion" do
+    DaikinMatter::VERSION.should eq(YAML.parse(File.read(File.join(__DIR__, "../shard.yml")))["version"].as_s)
+    bridge = bridge_for(config_for)
+    bridge.software_version_string.should eq(DaikinMatter::VERSION)
+    major, minor, patch = DaikinMatter::VERSION.split('.').map(&.to_u32)
+    bridge.software_version.should eq(major * 1_000_000 + minor * 1000 + patch)
+  ensure
+    bridge.try &.shutdown!
+  end
+
+  it "bumps ConfigurationVersion when the endpoints change between runs" do
+    first = DaikinFixture.new
+    second = DaikinFixture.new
+    storage = Matter::Storage::Memory.new
+
+    bridge = bridge_for(config_for(unit_entry(first)), storage)
+    bridge.record_structure.should be_false # a new bridge, nothing cached yet
+    initial = bridge.basic_info.configuration_version
+    bridge.shutdown!
+
+    bridge = bridge_for(config_for(unit_entry(first)), storage)
+    bridge.record_structure.should be_false
+    bridge.basic_info.configuration_version.should eq(initial)
+    bridge.shutdown!
+
+    bridge = bridge_for(config_for(unit_entry(first), unit_entry(second, "Bedroom")), storage)
+    bridge.record_structure.should be_true
+    bridge.basic_info.configuration_version.should eq(initial + 1)
+    bridge.shutdown!
+
+    # the bumped version persists
+    bridge = bridge_for(config_for(unit_entry(first), unit_entry(second, "Bedroom")), storage)
+    bridge.record_structure.should be_false
+    bridge.basic_info.configuration_version.should eq(initial + 1)
+  ensure
+    bridge.try &.shutdown!
+    first.try &.close
+    second.try &.close
+  end
+end

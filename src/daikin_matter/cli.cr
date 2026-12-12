@@ -6,7 +6,7 @@ module DaikinMatter
     private NETWORK_RETRY_INTERVAL = 1.second
 
     HELP = <<-TEXT
-      Usage: daikin_ac-matter
+      Usage: daikin_ac-matter [--version]
 
       DAIKIN_CONFIG_FILE    Daikin unit configuration (default: #{DEFAULT_CONFIG})
       MATTER_STORAGE_FILE   Persistent Matter state (default: #{DEFAULT_STORAGE})
@@ -19,9 +19,14 @@ module DaikinMatter
         puts HELP
         return 0
       end
+      if args == ["--version"]
+        puts VERSION
+        return 0
+      end
       raise ArgumentError.new("Use --help for configuration") unless args.empty?
 
       ::Log.setup("*", ::Log::Severity.parse(ENV["LOG_LEVEL"]? || "info"))
+      Log.info { "daikin_ac-matter #{VERSION}" }
       config_path = ENV["DAIKIN_CONFIG_FILE"]? || DEFAULT_CONFIG
       config = Config.parse(File.read(config_path))
       storage_path = ENV["MATTER_STORAGE_FILE"]? || DEFAULT_STORAGE
