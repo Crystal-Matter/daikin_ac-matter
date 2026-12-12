@@ -1,0 +1,54 @@
+version: 2.0
+shards:
+  ameba:
+    git: https://github.com/crystal-ameba/ameba.git
+    version: 1.7.0
+
+  bindata:
+    git: https://github.com/spider-gazelle/bindata.git
+    version: 3.2.1
+
+  cmac:
+    git: https://github.com/spider-gazelle/cmac.git
+    version: 1.0.2
+
+  crimage:
+    git: https://github.com/naqvis/crimage.git
+    version: 1.0.5+git.commit.7d3244a3850646e3d398cef071f7c3e3f52c7518
+
+  daikin_ac:
+    git: https://github.com/stakach/daikin_ac.git
+    version: 0.1.0+git.commit.d8ebe11dcc1f4b41995a1f7d701802145fdf781e
+
+  dns:
+    git: https://github.com/spider-gazelle/dns.git
+    version: 1.7.0
+
+  ed25519:
+    git: https://github.com/spider-gazelle/ed25519.git
+    version: 1.1.0
+
+  hkdf:
+    git: https://github.com/spider-gazelle/hkdf.git
+    version: 1.0.0
+
+  matter:
+    git: https://github.com/crystal-matter/matter.git
+    version: 0.2.0+git.commit.b30f146241ad0dbb6f4f377443634ef1ce7be785
+
+  openssl_ext:
+    git: https://github.com/spider-gazelle/openssl_ext.git
+    version: 2.11.0
+
+  spake2_plus:
+    git: https://github.com/crystal-matter/spake2_plus.git
+    version: 1.0.1
+
+  tlv:
+    git: https://github.com/crystal-matter/tlv.git
+    version: 2.1.0
+
+  verhoeff:
+    git: https://github.com/crystal-matter/verhoeff.git
+    version: 1.0.1
+

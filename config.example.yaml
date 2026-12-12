@@ -1,0 +1,9 @@
+air_conditioner:
+  # BRP072C and newer adapters: HTTPS with the 13 digit key from the adapter sticker
+  - host: "192.0.2.20"
+    key: "0123456789012"
+    name: "Living Room AC"
+  # BRP069 and older adapters: plain HTTP, no key
+  - host: "192.0.2.21"
+    name: "Bedroom AC"
+    swing: vertical

@@ -1,0 +1,23 @@
+name: daikin_ac-matter
+version: 0.1.0
+crystal: ">= 1.22.0"
+license: MIT
+
+dependencies:
+  matter:
+    github: Crystal-Matter/matter
+    branch: develop
+  daikin_ac:
+    github: stakach/daikin_ac
+    branch: main
+
+development_dependencies:
+  ameba:
+    github: crystal-ameba/ameba
+    version: "~> 1.7.0"
+
+targets:
+  daikin_ac-matter:
+    main: src/daikin_ac-matter.cr
+  ameba:
+    main: lib/ameba/src/cli.cr

@@ -1,0 +1,24 @@
+services:
+  daikin_ac-matter:
+    container_name: daikin
+    image: stakach/daikin_ac-matter:latest
+    # build: .
+    network_mode: host
+    restart: unless-stopped
+    user: "${MATTER_UID:-1000}:${MATTER_GID:-1000}"
+    environment:
+      # 5541 so the bridge can run beside tuya-matter (5540) on the same host
+      MATTER_PORT: "${MATTER_PORT:-5541}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+    volumes:
+      - type: bind
+        source: ./config.yaml
+        target: /app/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./matter-data
+        target: /data
+        bind:
+          create_host_path: false
