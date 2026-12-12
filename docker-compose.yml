@@ -7,8 +7,7 @@ services:
     restart: unless-stopped
     user: "${MATTER_UID:-1000}:${MATTER_GID:-1000}"
     environment:
-      # 5541 so the bridge can run beside tuya-matter (5540) on the same host
-      MATTER_PORT: "${MATTER_PORT:-5541}"
+      MATTER_PORT: "${MATTER_PORT:-5540}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
     # at most 5 MB of output, servers often run from SD cards
     logging:

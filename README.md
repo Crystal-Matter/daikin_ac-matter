@@ -64,7 +64,7 @@ Run these commands on a Linux host on the same LAN as the Matter controller and 
 
 Compose mounts `./config.yaml` read-only and stores Matter state in `./matter-data/`. Host networking provides Matter UDP and multicast DNS. The container user needs read access to `config.yaml`.
 
-Compose listens on Matter port `5541`, so the bridge can run on the same host as [tuya-matter](https://github.com/Crystal-Matter/tuya-matter), which uses the default `5540`. Set `MATTER_PORT` in `.env` to change it.
+Compose listens on the standard Matter port `5540`. [matter-manager](https://github.com/Crystal-Matter/matter-manager) gives each bridge its own port. Without it, every bridge on the host needs a different `MATTER_PORT` in `.env`, for example `MATTER_PORT=5541` when [tuya-matter](https://github.com/Crystal-Matter/tuya-matter) already uses `5540`.
 
 After a host reboot, the bridge waits for a usable LAN address before advertising itself to Matter controllers.
 

@@ -12,4 +12,4 @@ config:
 storage: matter-data
 matter:
   port_env: MATTER_PORT
-  default_port: 5541
+  default_port: 5540
