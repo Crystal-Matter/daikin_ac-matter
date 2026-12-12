@@ -10,6 +10,12 @@ services:
       # 5541 so the bridge can run beside tuya-matter (5540) on the same host
       MATTER_PORT: "${MATTER_PORT:-5541}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
+    # at most 5 MB of output, servers often run from SD cards
+    logging:
+      driver: local
+      options:
+        max-size: "2500k"
+        max-file: "2"
     volumes:
       - type: bind
         source: ./config.yaml
