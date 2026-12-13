@@ -232,6 +232,102 @@ describe DaikinMatter::Bridge do
     fixture.try &.close
   end
 
+  it "bridges the outdoor temperature as its own sensor once the unit reports one" do
+    fixture = DaikinFixture.new
+    fixture.outside_temperature = "-"
+    bridge = bridge_for(config_for(unit_entry(fixture)))
+    unit = bridge.units.first
+
+    # a unit without an outdoor reading has no sensor
+    unit.refresh
+    unit.outdoor.should be_nil
+    bridge.endpoint_ids.should eq([1_u16, 2_u16])
+
+    fixture.outside_temperature = "31.5"
+    Log.capture("daikin_matter") do |logs|
+      unit.refresh
+      logs.check(:info, /reports an outdoor temperature, bridging it as "Lounge outdoor" on Matter endpoint 3/)
+    end
+    sensor = unit.outdoor || fail "no outdoor sensor"
+    sensor.endpoint_number.should eq(3_u16)
+    endpoint = bridge.node.endpoint!(3_u16)
+    endpoint.parent_endpoint_id.should eq(1_u16)
+    endpoint.device_types.map(&.device_type_id.id).should eq([Matter::DeviceType::TEMPERATURE_SENSOR, Matter::DeviceType::BRIDGED_NODE])
+    bridge.node.endpoint!(1_u16).descriptor.parts_list.should eq([2_u16, 3_u16])
+    info = endpoint.get_cluster!(Info)
+    info.node_label.should eq("Lounge outdoor")
+    info.product_name.should eq("Daikin Outdoor Unit")
+    info.reachable?.should be_true
+    endpoint.get_cluster!(Matter::Cluster::TemperatureMeasurement).measured_value.should eq(3150)
+
+    # one sensor, updated on each poll
+    fixture.outside_temperature = "29.0"
+    unit.refresh
+    bridge.endpoint_ids.should eq([1_u16, 2_u16, 3_u16])
+    sensor.measurement.measured_value.should eq(2900)
+
+    # it follows the unit's reachability
+    fixture.offline = true
+    DaikinMatter::Unit::UNREACHABLE_AFTER.times { unit.refresh }
+    info.reachable?.should be_false
+    fixture.offline = false
+    unit.refresh
+    info.reachable?.should be_true
+  ensure
+    bridge.try &.shutdown!
+    fixture.try &.close
+  end
+
+  it "keeps the last outdoor reading through gaps, then clears it" do
+    measurement = Matter::Cluster::TemperatureMeasurement.new(Matter::DataType::EndpointNumber.new(3_u16),
+      min_measured_value: DaikinMatter::OutdoorSensor::MIN_TEMPERATURE, max_measured_value: DaikinMatter::OutdoorSensor::MAX_TEMPERATURE)
+    info = Info.new(Matter::DataType::EndpointNumber.new(3_u16), unique_id: "outdoor")
+    sensor = DaikinMatter::OutdoorSensor.new(3_u16, measurement, info)
+    now = Time.instant
+
+    sensor.report(nil, now)
+    measurement.measured_value.should be_nil
+    sensor.report(12.0, now)
+    sensor.report(nil, now + 59.minutes)
+    measurement.measured_value.should eq(1200)
+    sensor.report(nil, now + 61.minutes)
+    measurement.measured_value.should be_nil
+    sensor.report(-80.0, now + 62.minutes)
+    measurement.measured_value.should eq(DaikinMatter::OutdoorSensor::MIN_TEMPERATURE)
+  end
+
+  it "keeps outdoor sensors across restarts and drops them with their unit" do
+    first = DaikinFixture.new
+    second = DaikinFixture.new
+    storage = Matter::Storage::Memory.new
+    lounge = unit_entry(first)
+    bedroom = unit_entry(second, "A rather long bedroom name here")
+
+    bridge = bridge_for(config_for(lounge, bedroom), storage)
+    bridge.units.each(&.refresh)
+    bridge.units.map { |unit| unit.outdoor.try(&.endpoint_number) }.should eq([4_u16, 5_u16])
+    bridge.node.endpoint!(5_u16).get_cluster!(Info).node_label.should eq("A rather long bedroom na outdoor")
+    bridge.record_structure.should be_false
+    bridge.shutdown!
+
+    # restored before the unit reports again, without a ConfigurationVersion bump
+    first.outside_temperature = "-"
+    bridge = bridge_for(config_for(lounge, bedroom), storage)
+    bridge.record_structure.should be_false
+    bridge.units.map { |unit| unit.outdoor.try(&.endpoint_number) }.should eq([4_u16, 5_u16])
+    bridge.units.first.refresh
+    bridge.endpoint_ids.should eq([1_u16, 2_u16, 3_u16, 4_u16, 5_u16])
+    bridge.shutdown!
+
+    bridge = bridge_for(config_for(bedroom), storage)
+    bridge.endpoint_ids.should eq([1_u16, 3_u16, 5_u16])
+    bridge.units.first.outdoor.try(&.endpoint_number).should eq(5_u16)
+  ensure
+    bridge.try &.shutdown!
+    first.try &.close
+    second.try &.close
+  end
+
   it "keeps endpoint numbers across restarts and config reordering" do
     first = DaikinFixture.new
     second = DaikinFixture.new

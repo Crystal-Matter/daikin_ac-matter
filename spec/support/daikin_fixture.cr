@@ -11,6 +11,8 @@ class DaikinFixture
     "f_rate" => "B", "f_dir" => "0",
   }
   property inside_temperature = "24.0"
+  # "-" when the unit has no outdoor reading
+  property outside_temperature = "30.0"
   property? reject_writes = false
   property? offline = false
   getter writes = [] of Hash(String, String)
@@ -36,7 +38,7 @@ class DaikinFixture
     request = context.request
     body = case request.path
            when "/aircon/get_control_info" then "ret=OK," + control.join(',') { |key, value| "#{key}=#{value}" }
-           when "/aircon/get_sensor_info"  then "ret=OK,htemp=#{inside_temperature},hhum=-,otemp=30.0,err=0,cmpfreq=40"
+           when "/aircon/get_sensor_info"  then "ret=OK,htemp=#{inside_temperature},hhum=-,otemp=#{outside_temperature},err=0,cmpfreq=40"
            when "/aircon/set_control_info" then apply(request.query_params)
            else
              context.response.status_code = 404

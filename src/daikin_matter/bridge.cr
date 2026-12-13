@@ -1,8 +1,12 @@
 module DaikinMatter
   class Bridge < Matter::Device
+    # the bridge's own messages, rather than the library's Matter::Device::Log
+    Log = DaikinMatter::Log
+
     AGGREGATOR_ENDPOINT = 1_u16
     VENDOR_NAME         = "Daikin"
     PRODUCT_NAME        = "Daikin Air Conditioner"
+    OUTDOOR_PRODUCT     = "Daikin Outdoor Unit"
 
     # Bump when a release changes the air conditioner template's device types,
     # clusters, features or fixed attributes, so controllers read the bridge again
@@ -22,6 +26,17 @@ module DaikinMatter
       cluster Matter::Cluster::Identify
       cluster Matter::Cluster::Groups
       cluster Info, vendor_name: VENDOR_NAME, product_name: PRODUCT_NAME, node_label: name,
+        unique_id: unique_id, reachable: false
+    end
+
+    # The temperature the unit's outdoor unit measures, as its own device
+    endpoint_template :outdoor_sensor,
+      device_type: [Matter::DeviceType::TEMPERATURE_SENSOR, Matter::DeviceType::BRIDGED_NODE],
+      parameters: {name: String, unique_id: String} do
+      cluster Matter::Cluster::TemperatureMeasurement,
+        min_measured_value: OutdoorSensor::MIN_TEMPERATURE, max_measured_value: OutdoorSensor::MAX_TEMPERATURE
+      cluster Matter::Cluster::Identify
+      cluster Info, vendor_name: VENDOR_NAME, product_name: OUTDOOR_PRODUCT, node_label: name,
         unique_id: unique_id, reachable: false
     end
 
@@ -109,13 +124,34 @@ module DaikinMatter
     # starts, when the library doesn't count changes itself. Returns true when it
     # bumped, a new bridge has nothing for controllers to read again.
     def record_structure : Bool
-      fingerprint = "#{STRUCTURE_REVISION}:#{endpoint_ids.sort.join(',')}"
       stored = @bridge_storage.read("daikin_matter", "structure").try { |record| record["fingerprint"]?.as?(String) }
-      return false if stored == fingerprint
+      return false if stored == structure_fingerprint
 
       basic_info.increase_configuration_version if stored
-      @bridge_storage.write("daikin_matter", "structure", Matter::Storage::Document{"fingerprint" => fingerprint})
+      save_structure
       !stored.nil?
+    end
+
+    # Adds a unit's outdoor temperature sensor, the first time the unit reports
+    # an outdoor temperature. The library saves the endpoint, so it's rebuilt on
+    # the next start, and bumps ConfigurationVersion so controllers find it.
+    def add_outdoor_sensor(unit : Unit) : OutdoorSensor
+      with_protocol_lock do
+        endpoint = add_endpoint(:outdoor_sensor, parent_endpoint: AGGREGATOR_ENDPOINT,
+          name: unit.config.outdoor_label, unique_id: unit.config.outdoor_unique_id)
+        save_structure
+        label = unit.config.outdoor_label.inspect
+        Log.info { "Daikin unit #{unit.description} reports an outdoor temperature, bridging it as #{label} on Matter endpoint #{endpoint.number}" }
+        bind_outdoor_sensor(unit, endpoint)
+      end
+    end
+
+    private def structure_fingerprint : String
+      "#{STRUCTURE_REVISION}:#{endpoint_ids.sort.join(',')}"
+    end
+
+    private def save_structure : Nil
+      @bridge_storage.write("daikin_matter", "structure", Matter::Storage::Document{"fingerprint" => structure_fingerprint})
     end
 
     protected def on_started : Nil
@@ -137,9 +173,21 @@ module DaikinMatter
     # unit identity so edits to the order of the config keep endpoint IDs.
     private def configure_units(configs : Array(UnitConfig)) : Nil
       configured = configs.to_h { |entry| {entry.unique_id, entry} }
+      outdoor = configs.to_h { |entry| {entry.outdoor_unique_id, entry} }
+      sensors = {} of String => Matter::Endpoint
       endpoint_ids.each do |id|
         endpoint = node.endpoint!(id)
         next unless info = endpoint.get_cluster(Info)
+
+        # an outdoor sensor stays while its unit is configured
+        if endpoint.get_cluster(Matter::Cluster::TemperatureMeasurement)
+          if outdoor.has_key?(info.unique_id)
+            sensors[info.unique_id] = endpoint
+          else
+            remove_endpoint(id, notify_subscribers: false)
+          end
+          next
+        end
 
         entry = configured[info.unique_id]?
         # the fan's rock support is fixed once advertised, a swing change replaces the endpoint
@@ -156,6 +204,18 @@ module DaikinMatter
           name: entry.label, unique_id: entry.unique_id, swing: entry.swing.to_s.downcase)
         bind_unit(endpoint, endpoint.get_cluster!(Info), entry)
       end
+
+      @units.each do |unit|
+        sensors[unit.config.outdoor_unique_id]?.try { |endpoint| bind_outdoor_sensor(unit, endpoint) }
+      end
+    end
+
+    private def bind_outdoor_sensor(unit : Unit, endpoint : Matter::Endpoint) : OutdoorSensor
+      info = endpoint.get_cluster!(Info)
+      info.node_label = unit.config.outdoor_label
+      sensor = OutdoorSensor.new(endpoint.number, endpoint.get_cluster!(Matter::Cluster::TemperatureMeasurement), info)
+      unit.outdoor = sensor
+      sensor
     end
 
     private def bind_unit(endpoint : Matter::Endpoint, info : Info, entry : UnitConfig) : Nil

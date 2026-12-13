@@ -53,6 +53,20 @@ module DaikinMatter
       Digest::SHA256.hexdigest(address)[0, 32]
     end
 
+    # The name of the unit's outdoor temperature sensor, cut so it fits Matter's 32 bytes
+    def outdoor_label : String
+      suffix = " outdoor"
+      base = label
+      while base.bytesize + suffix.bytesize > MAX_NAME_BYTES
+        base = base.rchop
+      end
+      "#{base.rstrip}#{suffix}"
+    end
+
+    def outdoor_unique_id : String
+      Digest::SHA256.hexdigest("#{address} outdoor")[0, 32]
+    end
+
     def validate(index : Int32) : Nil
       path = "air_conditioner[#{index}]"
       raise ArgumentError.new("#{path}.host must be nonempty") if @host.strip.empty?

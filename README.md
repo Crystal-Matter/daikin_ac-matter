@@ -48,6 +48,12 @@ With a `key` the bridge registers its client UUID with the adapter whenever the 
 
 Switching mode uses the set point the unit remembers for that mode. Some units remember an offset rather than a temperature for auto mode, so those are given the current Matter set point when switched to auto.
 
+### Outdoor temperature
+
+A unit that reports an outdoor temperature also gets a separate temperature sensor device, named after the unit with " outdoor" added, such as "Lounge outdoor". The sensor appears the first time the unit gives a reading and stays from then on. A unit with no outdoor sensor never gets one.
+
+Many units stop reporting the outdoor temperature while they're off. The sensor keeps showing the last reading for an hour, then shows no reading until the unit reports again. The sensor is reachable whenever its unit is. Units that share one outdoor unit each get their own sensor, all showing the same temperature.
+
 ### Matter endpoints and connectivity
 
 Endpoint 0 is the Matter root and endpoint 1 is the bridge aggregator. On a fresh setup, the first two units use endpoints 2 and 3. The bridge keeps assigned endpoint numbers in Matter state across restarts and identifies each unit by name and address in its logs. A unit is identified by its `host` and `port`, so changing either adds it as a new device. Changing `swing` also replaces the device, because Matter fixes the swing options a fan advertises.

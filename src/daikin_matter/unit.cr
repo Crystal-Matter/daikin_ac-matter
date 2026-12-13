@@ -28,6 +28,8 @@ module DaikinMatter
 
     getter config : UnitConfig
     getter endpoint_number : UInt16
+    # the outdoor temperature sensor, added once the unit reports an outdoor temperature
+    property outdoor : OutdoorSensor?
 
     @changes = Channel(Change).new(QUEUE_SIZE)
     @pending = Atomic(Int32).new(0)
@@ -35,10 +37,10 @@ module DaikinMatter
     @last_failure : String?
 
     def initialize(@config : UnitConfig, @endpoint_number : UInt16, @thermostat : AirConditioner,
-                   @fan : Fan, @info : Info, @device : Matter::Device, @client : DaikinAC::Client = config.client)
+                   @fan : Fan, @info : Info, @device : Bridge, @client : DaikinAC::Client = config.client)
       @thermostat.attach(self)
       @fan.attach(self)
-      @info.reachable = false
+      self.reachable = false
       Log.info { "Configured Daikin unit #{description}" }
     end
 
@@ -83,7 +85,7 @@ module DaikinMatter
       end
     end
 
-    # Reads the unit's settings and indoor temperature
+    # Reads the unit's settings and its indoor and outdoor temperatures
     def refresh : Nil
       control = @client.control_info
       sensors = @client.sensor_info
@@ -91,13 +93,14 @@ module DaikinMatter
         # a queued change would be undone by reporting the settings it replaces
         report(control) if @pending.get.zero?
         @thermostat.report_temperature(sensors.inside_temperature)
+        report_outdoor(sensors.outside_temperature)
       end
       @failed_polls = 0
     rescue error : Failure
       @failed_polls += 1
       message = failure_message(error)
       if @failed_polls >= UNREACHABLE_AFTER && @info.reachable?
-        @device.with_protocol_lock { @info.reachable = false }
+        @device.with_protocol_lock { self.reachable = false }
         Log.warn { "Daikin unit #{description} is unreachable after #{@failed_polls} failed polls. #{message}" }
       else
         Log.debug { "Daikin unit #{description} status poll failed. #{message}" }
@@ -125,7 +128,7 @@ module DaikinMatter
       @device.with_protocol_lock do
         @pending.sub(1)
         change.rollback.call
-        @info.reachable = false
+        self.reachable = false
       end
       Log.warn { "Daikin unit #{description} rejected a change. #{message}" } if message != @last_failure
       @last_failure = message
@@ -144,8 +147,24 @@ module DaikinMatter
     private def report(control : DaikinAC::ControlInfo) : Nil
       @thermostat.report(control)
       @fan.report(control)
-      @info.reachable = true
+      self.reachable = true
       @last_failure = nil
+    end
+
+    # The outdoor sensor is added the first time the unit gives a reading, a unit
+    # without an outdoor sensor never gets one
+    private def report_outdoor(celsius : Float64?) : Nil
+      sensor = @outdoor
+      if sensor.nil? && celsius
+        sensor = @device.add_outdoor_sensor(self)
+        sensor.info.reachable = @info.reachable?
+      end
+      sensor.try &.report(celsius)
+    end
+
+    private def reachable=(reachable : Bool) : Nil
+      @info.reachable = reachable
+      @outdoor.try &.info.reachable = reachable
     end
 
     private def failure_message(error : Exception) : String
