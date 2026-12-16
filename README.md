@@ -128,7 +128,7 @@ bin/daikin_ac-matter
 | `DAIKIN_CONFIG_FILE` | `config.yaml` |
 | `MATTER_STORAGE_FILE` | `data/daikin_ac-matter.yml` |
 | `MATTER_PORT` | `5540` |
-| `LOG_LEVEL` | `info` |
+| `LOG_LEVEL` | `info`. The Matter library's own messages are shown from `warn` unless it's `debug` or `trace` |
 
 ## Development
 

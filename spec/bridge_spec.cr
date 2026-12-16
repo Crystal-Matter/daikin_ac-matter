@@ -225,6 +225,23 @@ describe DaikinMatter::Bridge do
     fixture.try &.close
   end
 
+  it "warns about a unit that doesn't answer from the start" do
+    fixture = DaikinFixture.new
+    fixture.offline = true
+    bridge = bridge_for(config_for(unit_entry(fixture)))
+    unit = bridge.units.first
+    Log.capture("daikin_matter") do |logs|
+      (DaikinMatter::Unit::UNREACHABLE_AFTER * 2).times { unit.refresh }
+      logs.check(:warn, /"Lounge" .* is unreachable after 3 failed polls/)
+      logs.check(:info, /reconnecting with a new client/)
+      # once per outage
+      expect_raises(Spec::AssertionFailed) { logs.check(:warn, /is unreachable/) }
+    end
+  ensure
+    bridge.try &.shutdown!
+    fixture.try &.close
+  end
+
   it "keeps a unit reachable until several polls fail" do
     fixture = DaikinFixture.new
     bridge = bridge_for(config_for(unit_entry(fixture)))
@@ -329,7 +346,10 @@ describe DaikinMatter::Bridge do
     bridge = bridge_for(config_for(lounge, bedroom), storage)
     bridge.record_structure.should be_false
     bridge.units.map { |unit| unit.outdoor.try(&.endpoint_number) }.should eq([4_u16, 5_u16])
+    # unreachable with their unit until it answers
+    bridge.node.endpoint!(4_u16).get_cluster!(Info).reachable?.should be_false
     bridge.units.first.refresh
+    bridge.node.endpoint!(4_u16).get_cluster!(Info).reachable?.should be_true
     bridge.endpoint_ids.should eq([1_u16, 2_u16, 3_u16, 4_u16, 5_u16])
     bridge.shutdown!
 

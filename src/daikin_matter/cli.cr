@@ -11,8 +11,20 @@ module DaikinMatter
       DAIKIN_CONFIG_FILE    Daikin unit configuration (default: #{DEFAULT_CONFIG})
       MATTER_STORAGE_FILE   Persistent Matter state (default: #{DEFAULT_STORAGE})
       MATTER_PORT           Matter UDP port (default: #{Matter::Device::DEFAULT_PORT})
-      LOG_LEVEL             Minimum log level (default: info)
+      LOG_LEVEL             Minimum log level (default: info). The Matter library's
+                            messages are shown from warn unless it's debug or trace
       TEXT
+
+    # The Matter library logs every request at info, several lines a minute,
+    # which buries the bridge's own messages. It's shown from warn, unless the
+    # level is debug or trace.
+    def self.configure_logging(level : ::Log::Severity, backend : ::Log::Backend, *, builder : ::Log::Builder = ::Log.builder) : Nil
+      library = level <= ::Log::Severity::Debug ? level : Math.max(level, ::Log::Severity::Warn)
+      ::Log.setup(builder: builder) do |config|
+        config.bind("*", level, backend)
+        config.bind("matter.*", library, backend)
+      end
+    end
 
     def self.run(args : Array(String) = ARGV) : Int32
       if args == ["--help"] || args == ["-h"]
@@ -25,7 +37,7 @@ module DaikinMatter
       end
       raise ArgumentError.new("Use --help for configuration") unless args.empty?
 
-      ::Log.setup("*", ::Log::Severity.parse(ENV["LOG_LEVEL"]? || "info"))
+      configure_logging(::Log::Severity.parse(ENV["LOG_LEVEL"]? || "info"), ::Log::IOBackend.new)
       Log.info { "daikin_ac-matter #{VERSION}" }
       config_path = ENV["DAIKIN_CONFIG_FILE"]? || DEFAULT_CONFIG
       config = Config.parse(File.read(config_path))

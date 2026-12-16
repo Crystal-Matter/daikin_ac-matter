@@ -244,6 +244,8 @@ module DaikinMatter
     private def bind_outdoor_sensor(unit : Unit, endpoint : Matter::Endpoint) : OutdoorSensor
       info = endpoint.get_cluster!(Info)
       info.node_label = unit.config.outdoor_label
+      # restored sensors start with their unit, not the state they were saved in
+      info.reachable = unit.reachable?
       sensor = OutdoorSensor.new(endpoint.number, endpoint.get_cluster!(Matter::Cluster::TemperatureMeasurement), info)
       unit.outdoor = sensor
       sensor

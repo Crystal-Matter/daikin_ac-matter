@@ -110,7 +110,8 @@ module DaikinMatter
       @failed_polls += 1
       message = failure_message(error)
       log_unexpected(error)
-      if @failed_polls >= UNREACHABLE_AFTER && @info.reachable?
+      # once per outage, including one that starts with the bridge
+      if @failed_polls == UNREACHABLE_AFTER
         @device.with_protocol_lock { self.reachable = false }
         Log.warn { "Daikin unit #{description} is unreachable after #{@failed_polls} failed polls. #{message}" }
       else
@@ -125,6 +126,10 @@ module DaikinMatter
       return unless current = @step
       elapsed = now - current.since
       {current.name, elapsed} if elapsed > limit
+    end
+
+    def reachable? : Bool
+      @info.reachable?
     end
 
     def description : String

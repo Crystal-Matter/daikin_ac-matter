@@ -1,5 +1,5 @@
 name: daikin_ac-matter
-version: 0.3.1
+version: 0.3.2
 crystal: ">= 1.22.0"
 license: MIT
 
