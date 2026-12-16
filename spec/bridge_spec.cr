@@ -7,6 +7,20 @@ private def write(bridge : DaikinMatter::Bridge, cluster : Matter::Cluster::Base
   status
 end
 
+# A client whose requests fail the way HTTP::Client fails on a garbled reply:
+# with a plain Exception rather than an IO::Error
+class BrokenReplyClient < DaikinAC::Client
+  property? broken = true
+  # how long each request takes, to leave a unit's worker on one step
+  property delay : Time::Span? = nil
+
+  def request(path : String, params : Hash(String, String)? = nil, *, retry_auth : Bool = true) : DaikinAC::Response
+    delay.try { |span| sleep span }
+    raise "Invalid HTTP response" if broken?
+    super
+  end
+end
+
 describe DaikinMatter::Bridge do
   it "bridges each unit as a thermostat with fan control" do
     first = DaikinFixture.new
@@ -326,6 +340,66 @@ describe DaikinMatter::Bridge do
     bridge.try &.shutdown!
     first.try &.close
     second.try &.close
+  end
+
+  it "replaces a unit's client after repeated failures, whatever the error" do
+    fixture = DaikinFixture.new
+    bridge = bridge_for(config_for(unit_entry(fixture)))
+    endpoint = bridge.node.endpoint!(2_u16)
+    info = endpoint.get_cluster!(Info)
+    unit = DaikinMatter::Unit.new(bridge.units.first.config, 2_u16, endpoint.get_cluster!(DaikinMatter::AirConditioner),
+      endpoint.get_cluster!(DaikinMatter::Fan), info, bridge, BrokenReplyClient.new("127.0.0.1", tls: false, port: fixture.port))
+    bridge.units.first.refresh
+    info.reachable?.should be_true
+
+    Log.capture("daikin_matter") do |logs|
+      (DaikinMatter::Unit::UNREACHABLE_AFTER - 1).times { unit.refresh }
+      logs.check(:error, /"Lounge" at 127\.0\.0\.1:\d+ \(Matter endpoint 2\) had an unexpected error/)
+      info.reachable?.should be_true
+
+      unit.refresh
+      info.reachable?.should be_false
+      logs.check(:warn, /is unreachable after 3 failed polls\. Invalid HTTP response/)
+      logs.check(:info, /still isn't answering, reconnecting with a new client/)
+
+      # the new client answers, the way a restart did
+      unit.refresh
+      info.reachable?.should be_true
+      logs.check(:info, /"Lounge" .* is reachable again/)
+    end
+  ensure
+    bridge.try &.shutdown!
+    fixture.try &.close
+  end
+
+  it "reports a unit stuck on one step" do
+    fixture = DaikinFixture.new
+    bridge = bridge_for(config_for(unit_entry(fixture)))
+    endpoint = bridge.node.endpoint!(2_u16)
+    client = BrokenReplyClient.new("127.0.0.1", tls: false, port: fixture.port)
+    client.broken = false
+    client.delay = 200.milliseconds
+    unit = DaikinMatter::Unit.new(bridge.units.first.config, 2_u16, endpoint.get_cluster!(DaikinMatter::AirConditioner),
+      endpoint.get_cluster!(DaikinMatter::Fan), endpoint.get_cluster!(Info), bridge, client)
+    bridge.units.clear
+    bridge.units << unit
+    stuck = 0
+    bridge.on_stuck = -> { stuck += 1; nil }
+
+    bridge.check_workers.should be_false
+    spawn { unit.refresh }
+    Fiber.yield
+    bridge.check_workers.should be_false
+    Log.capture("daikin_matter") do |logs|
+      bridge.check_workers(Time.instant + DaikinMatter::Bridge::STUCK_AFTER + 1.second).should be_true
+      logs.check(:error, /"Lounge" .* has been reading the unit's settings for 18\d seconds, restarting the bridge/)
+    end
+    stuck.should eq(1)
+    sleep 500.milliseconds
+    bridge.check_workers(Time.instant + DaikinMatter::Bridge::STUCK_AFTER + 1.second).should be_false
+  ensure
+    bridge.try &.shutdown!
+    fixture.try &.close
   end
 
   it "keeps endpoint numbers across restarts and config reordering" do

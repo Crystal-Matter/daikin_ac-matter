@@ -62,6 +62,10 @@ The bridge acknowledges a change once it has queued it for the unit, so a slow o
 
 A unit becomes reachable after its first successful poll or change. Three failed polls in a row, or a failed change, mark it unreachable. A successful poll or change restores reachability.
 
+Every third failed poll in a row also replaces the unit's connection with a new one, with a new TLS session and adapter registration, so a unit recovers after a network outage the way it would after a restart. A unit that comes back is logged as reachable again.
+
+The bridge watches each unit's worker. If one spends more than three minutes on a single step, such as waiting for the unit or for the Matter protocol lock, it logs the unit and the step, then exits so Docker restarts it. Requests time out long before that, so it only happens if something is stuck.
+
 Each request takes about half a second because the adapters close the connection after every response, and HTTPS adapters are slow to complete a TLS handshake. A change makes two requests, because the adapter needs every setting on each write.
 
 ## Docker Compose

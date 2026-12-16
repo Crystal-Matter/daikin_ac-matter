@@ -40,7 +40,16 @@ module DaikinMatter
         unique_id: unique_id, reachable: false
     end
 
+    # How long a unit's worker can be on one step before the bridge counts it
+    # as stuck. Requests time out well within this.
+    STUCK_AFTER     = 3.minutes
+    WATCHDOG_PERIOD = 30.seconds
+
     getter units = [] of Unit
+
+    # Called when a unit's worker is stuck, after it's logged. The command line
+    # exits so Docker restarts the bridge.
+    property on_stuck : Proc(Nil)?
 
     @identity : Identity
     @bridge_storage : Matter::Storage::Backend
@@ -154,9 +163,31 @@ module DaikinMatter
       @bridge_storage.write("daikin_matter", "structure", Matter::Storage::Document{"fingerprint" => structure_fingerprint})
     end
 
+    # Logs a unit stuck on one step, and calls `on_stuck`. Returns whether one was.
+    def check_workers(now : Time::Instant = Time.instant) : Bool
+      @units.each do |unit|
+        next unless stuck = unit.stuck(STUCK_AFTER, now)
+        step, elapsed = stuck
+        Log.error { "Daikin unit #{unit.description} has been #{step} for #{elapsed.total_seconds.to_i} seconds, restarting the bridge" }
+        @on_stuck.try &.call
+        return true
+      end
+      false
+    end
+
     protected def on_started : Nil
       if record_structure
         Log.info { "Bridge structure changed, ConfigurationVersion is now #{basic_info.configuration_version}" }
+      end
+      spawn(name: "daikin watchdog") do
+        loop do
+          select
+          when @stop_polling.receive?
+            break
+          when timeout(WATCHDOG_PERIOD)
+            break if check_workers
+          end
+        end
       end
       @units.each do |unit|
         done = Channel(Nil).new

@@ -18,7 +18,7 @@ shards:
 
   daikin_ac:
     git: https://github.com/stakach/daikin_ac.git
-    version: 0.1.0+git.commit.d8ebe11dcc1f4b41995a1f7d701802145fdf781e
+    version: 0.1.1+git.commit.649cb57afa3f529a9a0b4579ae5c925d2a12e019
 
   dns:
     git: https://github.com/spider-gazelle/dns.git

@@ -39,6 +39,12 @@ module DaikinMatter
       Dir.mkdir_p(File.dirname(storage_path), mode: 0o700)
       storage = Matter::Storage::YamlFile.new(storage_path)
       bridge = Bridge.new(config, storage, port: port, ip_addresses: ip_addresses)
+      # a stuck worker never recovers in this process, exit and let Docker
+      # restart it. _exit skips handlers that would wait for the stuck worker.
+      bridge.on_stuck = -> do
+        sleep 1.second # the error line is written asynchronously
+        LibC._exit(70)
+      end
 
       bridge.start
       return 1 unless bridge.running?

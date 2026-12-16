@@ -8,7 +8,6 @@ module DaikinMatter
   # rejects is rolled back.
   class Unit
     private alias Info = Matter::Cluster::BridgedDeviceBasicInformation
-    private alias Failure = DaikinAC::Error | IO::Error | OpenSSL::Error | ArgumentError
 
     # Consecutive failed polls before the unit is reported unreachable
     UNREACHABLE_AFTER = 3
@@ -31,7 +30,11 @@ module DaikinMatter
     # the outdoor temperature sensor, added once the unit reports an outdoor temperature
     property outdoor : OutdoorSensor?
 
+    # What the worker is doing and since when, for the bridge's watchdog
+    record Step, name : String, since : Time::Instant
+
     @changes = Channel(Change).new(QUEUE_SIZE)
+    @step : Step?
     @pending = Atomic(Int32).new(0)
     @failed_polls = 0
     @last_failure : String?
@@ -70,6 +73,10 @@ module DaikinMatter
           refresh
           next_poll = Time.instant + interval
         end
+      rescue error
+        # refresh and apply handle their own failures, this keeps the worker
+        # alive whatever happens, a stopped worker never polls the unit again
+        Log.error(exception: error) { "Daikin unit #{description} worker failed, carrying on" }
       end
     end
 
@@ -87,24 +94,37 @@ module DaikinMatter
 
     # Reads the unit's settings and its indoor and outdoor temperatures
     def refresh : Nil
-      control = @client.control_info
-      sensors = @client.sensor_info
-      @device.with_protocol_lock do
-        # a queued change would be undone by reporting the settings it replaces
-        report(control) if @pending.get.zero?
-        @thermostat.report_temperature(sensors.inside_temperature)
-        report_outdoor(sensors.outside_temperature)
+      control = step("reading the unit's settings") { @client.control_info }
+      sensors = step("reading the unit's sensors") { @client.sensor_info }
+      step("waiting for the Matter protocol lock") do
+        @device.with_protocol_lock do
+          # a queued change would be undone by reporting the settings it replaces
+          report(control) if @pending.get.zero?
+          @thermostat.report_temperature(sensors.inside_temperature)
+          report_outdoor(sensors.outside_temperature)
+        end
       end
+      Log.info { "Daikin unit #{description} is reachable again" } if @failed_polls >= UNREACHABLE_AFTER
       @failed_polls = 0
-    rescue error : Failure
+    rescue error
       @failed_polls += 1
       message = failure_message(error)
+      log_unexpected(error)
       if @failed_polls >= UNREACHABLE_AFTER && @info.reachable?
         @device.with_protocol_lock { self.reachable = false }
         Log.warn { "Daikin unit #{description} is unreachable after #{@failed_polls} failed polls. #{message}" }
       else
         Log.debug { "Daikin unit #{description} status poll failed. #{message}" }
       end
+      renew_client if @failed_polls % UNREACHABLE_AFTER == 0
+    end
+
+    # The step the worker has been on longer than *limit*, with how long, nil
+    # when it isn't stuck
+    def stuck(limit : Time::Span, now : Time::Instant = Time.instant) : {String, Time::Span}?
+      return unless current = @step
+      elapsed = now - current.since
+      {current.name, elapsed} if elapsed > limit
     end
 
     def description : String
@@ -113,18 +133,21 @@ module DaikinMatter
 
     # The adapter needs every setting on each write so the current ones are read first
     private def apply(change : Change) : Nil
-      current = @client.control_info
+      current = step("reading the unit's settings for a change") { @client.control_info }
       params = DaikinAC::Client.control_params(current, change.power, change.mode,
         target_temperature(current, change), nil, change.fan_rate, change.fan_direction)
-      @client.request("/aircon/set_control_info", params)
+      step("sending a change to the unit") { @client.request("/aircon/set_control_info", params) }
       Log.info { "Daikin unit #{description} set #{params.join(", ") { |key, value| "#{key}=#{value}" }}" }
 
-      @device.with_protocol_lock do
-        @pending.sub(1)
-        report(DaikinAC::ControlInfo.new(DaikinAC::Response.new(current.raw.values.merge(params))))
+      step("waiting for the Matter protocol lock") do
+        @device.with_protocol_lock do
+          @pending.sub(1)
+          report(DaikinAC::ControlInfo.new(DaikinAC::Response.new(current.raw.values.merge(params))))
+        end
       end
-    rescue error : Failure
+    rescue error
       message = failure_message(error)
+      log_unexpected(error)
       @device.with_protocol_lock do
         @pending.sub(1)
         change.rollback.call
@@ -165,6 +188,40 @@ module DaikinMatter
     private def reachable=(reachable : Bool) : Nil
       @info.reachable = reachable
       @outdoor.try &.info.reachable = reachable
+    end
+
+    private def step(name : String, &)
+      @step = Step.new(name, Time.instant)
+      yield
+    ensure
+      @step = nil
+    end
+
+    # A new client starts again from nothing, as a restart would: a new
+    # connection, TLS session and adapter registration
+    private def renew_client : Nil
+      # once per outage at info, a unit that's switched off would repeat it
+      if @failed_polls == UNREACHABLE_AFTER
+        Log.info { "Daikin unit #{description} still isn't answering, reconnecting with a new client" }
+      else
+        Log.debug { "Daikin unit #{description} still isn't answering, reconnecting with a new client" }
+      end
+      old = @client
+      @client = @config.client
+      old.close
+    rescue error
+      Log.debug(exception: error) { "Daikin unit #{description} couldn't close its old client" }
+    end
+
+    # Errors other than the network and adapter ones a unit is expected to have
+    # are logged in full, with the connection dropped in case it's broken
+    private def log_unexpected(error : Exception) : Nil
+      # a union of exception classes merges into Exception, so each is checked
+      case error
+      when DaikinAC::Error, IO::Error, OpenSSL::Error, ArgumentError then return
+      end
+      Log.error(exception: error) { "Daikin unit #{description} had an unexpected error" }
+      @client.close
     end
 
     private def failure_message(error : Exception) : String
