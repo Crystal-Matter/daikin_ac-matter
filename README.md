@@ -2,7 +2,7 @@
 
 Bridge Daikin air conditioners to a Matter controller. The bridge exposes each unit as a Thermostat with Fan Control: power, mode (auto, cool, heat, dry and fan), set point, room temperature, fan speed and louvre swing. It polls each unit every 30 seconds and reports unreachable units independently. [Daikin AC](https://github.com/stakach/daikin_ac) · [Crystal Matter](https://github.com/Crystal-Matter/matter)
 
-Supports units with a BRP069 series Wi-Fi adapter (plain HTTP) and the newer BRP072C series (HTTPS, using the 13 digit key printed on the adapter).
+Supports units with a BRP069 series Wi-Fi adapter (plain HTTP) and the newer BRP072C series (HTTPS, using the 13 digit key printed on the adapter). Older HTTPS adapter firmware that lacks secure TLS renegotiation, such as 1_16_0, is supported too.
 
 ## Configuration
 
